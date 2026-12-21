@@ -1,6 +1,7 @@
 import { db } from './_utils/db.js';
 import { authenticate } from './_utils/middleware.js';
 import { nanoid } from 'nanoid';
+import { CHECK_REQUEST_PATH } from './_utils/capture.js';
 
 async function handleGet(req, res) {
   const endpoints = await db.getEndpointsByUserId(req.user.id);
@@ -8,7 +9,26 @@ async function handleGet(req, res) {
 }
 
 async function handlePost(req, res) {
-  const { lineChannelSecret, description } = req.body;
+  const { lineChannelSecret, description, checkRequest } = req.body;
+
+  // The fixed check_request endpoint: accepts and logs any request.
+  if (checkRequest) {
+    try {
+      if (await db.getEndpointByPath(CHECK_REQUEST_PATH)) {
+        return res.status(409).json({ error: 'check_request endpoint already exists' });
+      }
+      const endpoint = await db.createEndpoint(
+        req.user.id,
+        CHECK_REQUEST_PATH,
+        null,
+        description || 'Check request (accepts any request)'
+      );
+      return res.status(201).json({ endpoint });
+    } catch (error) {
+      console.error('Create check_request endpoint error:', error);
+      return res.status(500).json({ error: 'Failed to create check_request endpoint' });
+    }
+  }
 
   if (!lineChannelSecret) {
     return res.status(400).json({ error: 'LINE Channel Secret required' });

@@ -35,6 +35,11 @@ export default {
     return data.endpoint;
   },
 
+  async createCheckRequestEndpoint() {
+    const { data } = await api.post('/endpoints', { checkRequest: true });
+    return data.endpoint;
+  },
+
   async deleteEndpoint(id) {
     await api.delete('/endpoints', { data: { id } });
   },

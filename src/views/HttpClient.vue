@@ -44,6 +44,20 @@
             </button>
           </div>
 
+          <div v-if="endpoints.length" class="flex items-center gap-2 text-sm">
+            <span class="text-gray-600">Send to my endpoint:</span>
+            <select
+              @change="useEndpoint($event.target.value); $event.target.value = ''"
+              class="rounded-md border border-gray-300 px-2 py-1 text-sm"
+            >
+              <option value="">Choose…</option>
+              <option v-for="e in endpoints" :key="e.id" :value="e.path">
+                {{ e.description || 'Unnamed' }} ({{ e.path === 'check_request' ? 'any request' : 'LINE' }}) — {{ e.path }}
+              </option>
+            </select>
+            <span class="text-xs text-gray-500">then check its logs on the Dashboard</span>
+          </div>
+
           <!-- Request tabs -->
           <div class="flex border-b">
             <button
@@ -194,7 +208,7 @@
 </template>
 
 <script>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import api from '../utils/api';
 
 export default {
@@ -213,6 +227,21 @@ export default {
     const sending = ref(false);
     const response = ref(null);
     const error = ref('');
+
+    const endpoints = ref([]);
+    onMounted(async () => {
+      try {
+        endpoints.value = await api.getEndpoints();
+      } catch {
+        // Shortcut list is optional; the client works without it
+      }
+    });
+    const useEndpoint = (path) => {
+      if (!path) return;
+      url.value = path === 'check_request'
+        ? `${window.location.origin}/api/check_request`
+        : `${window.location.origin}/api/webhook/${path}`;
+    };
 
     const activeHeaderCount = computed(
       () => headers.value.filter(h => h.enabled && h.key.trim()).length
@@ -296,7 +325,7 @@ export default {
       methods, method, url, headers, bodyType, body, timeout, followRedirects,
       requestTab, responseTab, sending, response, error,
       activeHeaderCount, statusClass, prettyBody,
-      formatBody, formatSize, send, copyBody,
+      formatBody, formatSize, send, copyBody, endpoints, useEndpoint,
     };
   }
 };

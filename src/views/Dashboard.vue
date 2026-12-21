@@ -62,6 +62,21 @@
             {{ creating ? 'Creating...' : 'Create Endpoint' }}
           </button>
         </form>
+
+        <div v-if="!loading && !hasCheckRequest" class="mt-6 pt-4 border-t">
+          <p class="text-sm text-gray-600 mb-2">
+            <code class="bg-gray-100 px-1 rounded">/api/check_request</code> accepts any request
+            (any method, any body, no signature) and logs its details: IP, user agent, location,
+            headers, query and body.
+          </p>
+          <button
+            @click="enableCheckRequest"
+            :disabled="creating"
+            class="px-4 py-2 bg-white border border-indigo-600 text-indigo-600 rounded-md hover:bg-indigo-50 disabled:opacity-50 text-sm"
+          >
+            Enable check_request
+          </button>
+        </div>
       </div>
 
       <!-- Endpoints List -->
@@ -92,6 +107,12 @@
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800"
                   >
                     Active
+                  </span>
+                  <span
+                    :class="endpoint.path === 'check_request' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                  >
+                    {{ endpoint.path === 'check_request' ? 'Any request' : 'LINE' }}
                   </span>
                 </div>
                 
@@ -198,6 +219,24 @@
                   </div>
                 </div>
 
+                <div v-if="log.data?.client" class="text-xs text-gray-600 space-y-0.5">
+                  <div>
+                    <span class="font-medium">IP:</span> {{ log.data.client.ip || '-' }}
+                    <span v-if="formatGeo(log.data.client.geo)" class="ml-3">
+                      <span class="font-medium">Location:</span> {{ formatGeo(log.data.client.geo) }}
+                    </span>
+                    <span v-if="log.data.size != null" class="ml-3">
+                      <span class="font-medium">Size:</span> {{ log.data.size }} B
+                    </span>
+                  </div>
+                  <div class="break-all">
+                    <span class="font-medium">User agent:</span> {{ log.data.client.userAgent || '-' }}
+                  </div>
+                  <div class="break-all">
+                    <span class="font-medium">URL:</span> {{ log.data.url }}
+                  </div>
+                </div>
+
                 <details class="mt-2">
                   <summary class="cursor-pointer text-sm text-indigo-600 hover:text-indigo-800">
                     View Details
@@ -215,6 +254,15 @@
                         Data
                       </button>
                       <button
+                        @click.prevent="setTab(log.id, 'request')"
+                        :class="getTab(log.id) === 'request'
+                          ? 'border-b-2 border-indigo-600 text-indigo-600'
+                          : 'text-gray-500 hover:text-gray-700'"
+                        class="px-3 py-1 text-xs font-medium"
+                      >
+                        Request info
+                      </button>
+                      <button
                         @click.prevent="setTab(log.id, 'curl')"
                         :class="getTab(log.id) === 'curl'
                           ? 'border-b-2 border-indigo-600 text-indigo-600'
@@ -229,6 +277,22 @@
                       v-if="getTab(log.id) === 'data'"
                       class="p-3 bg-gray-100 rounded text-xs overflow-x-auto"
                     >{{ JSON.stringify(log.data, null, 2) }}</pre>
+                    <!-- Request info tab -->
+                    <table
+                      v-else-if="getTab(log.id) === 'request'"
+                      class="w-full text-xs"
+                    >
+                      <tbody>
+                        <tr
+                          v-for="row in requestInfoRows(log)"
+                          :key="row.label"
+                          class="border-b last:border-0"
+                        >
+                          <td class="py-1 pr-4 font-medium text-gray-700 align-top whitespace-nowrap">{{ row.label }}</td>
+                          <td class="py-1 text-gray-600 break-all whitespace-pre-wrap">{{ row.value }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
                     <!-- cURL tab -->
                     <pre
                       v-else
@@ -246,7 +310,7 @@
 </template>
 
 <script>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../utils/api';
 
@@ -285,6 +349,22 @@ export default {
       }
     };
 
+    const hasCheckRequest = computed(() =>
+      endpoints.value.some(e => e.path === 'check_request')
+    );
+
+    const enableCheckRequest = async () => {
+      creating.value = true;
+      try {
+        await api.createCheckRequestEndpoint();
+        await loadEndpoints();
+      } catch (err) {
+        alert(err.response?.data?.error || 'Failed to enable check_request');
+      } finally {
+        creating.value = false;
+      }
+    };
+
     const deleteEndpoint = async (id) => {
       if (!confirm('Are you sure you want to delete this endpoint?')) return;
       
@@ -309,6 +389,7 @@ export default {
     };
 
     const getWebhookUrl = (path) => {
+      if (path === 'check_request') return `${window.location.origin}/api/check_request`;
       return `${window.location.origin}/api/webhook/${path}`;
     };
 
@@ -332,6 +413,47 @@ export default {
     const activeTabs = ref({});
     const getTab = (logId) => activeTabs.value[logId] || 'data';
     const setTab = (logId, tab) => { activeTabs.value[logId] = tab; };
+
+    const formatGeo = (geo) => {
+      if (!geo) return '';
+      return [geo.city, geo.region, geo.country].filter(Boolean).join(', ');
+    };
+
+    // Flatten a log into label/value rows for the Request info tab
+    const requestInfoRows = (log) => {
+      const d = log.data || {};
+      const c = d.client || {};
+      const g = c.geo || {};
+      const fmt = (v) => (v && typeof v === 'object' ? JSON.stringify(v, null, 2) : v);
+      const rows = [
+        ['Method', d.method],
+        ['URL', d.url],
+        ['Query', Object.keys(d.query || {}).length ? d.query : null],
+        ['Received at', d.timestamp],
+        ['IP address', c.ip],
+        ['Forwarded for', c.forwardedFor?.length ? c.forwardedFor.join(', ') : null],
+        ['User agent', c.userAgent],
+        ['Referer', c.referer],
+        ['Origin', c.origin],
+        ['Accept-Language', c.acceptLanguage],
+        ['Protocol', [c.protocol, d.httpVersion && `HTTP/${d.httpVersion}`].filter(Boolean).join(' ')],
+        ['Country', g.country],
+        ['Region', g.region],
+        ['City', g.city],
+        ['Postal code', g.postalCode],
+        ['Lat / Long', g.latitude && `${g.latitude}, ${g.longitude}`],
+        ['Timezone', g.timezone],
+        ['Vercel request ID', c.vercelRequestId],
+        ['Content-Type', d.contentType],
+        ['Body size', d.size != null ? `${d.size} bytes` : null],
+        ['Cookies', Object.keys(d.cookies || {}).length ? d.cookies : null],
+        ['Headers', d.headers],
+        ['Body', d.bodyEncoding === 'base64' ? `(binary, base64)\n${d.rawBody}` : d.body],
+      ];
+      return rows
+        .filter(([, v]) => v != null && v !== '')
+        .map(([label, value]) => ({ label, value: fmt(value) }));
+    };
 
     // Extract all event types from a log entry
     const getEventTypes = (log) => {
@@ -383,6 +505,8 @@ export default {
       logs,
       loadingLogs,
       createEndpoint,
+      hasCheckRequest,
+      enableCheckRequest,
       deleteEndpoint,
       viewLogs,
       getWebhookUrl,
@@ -392,6 +516,8 @@ export default {
       setTab,
       getEventTypes,
       eventTypeClass,
+      formatGeo,
+      requestInfoRows,
       copyCurl,
       deleteLog,
       handleLogout

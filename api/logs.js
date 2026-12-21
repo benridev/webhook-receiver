@@ -1,6 +1,7 @@
 import { db } from './_utils/db.js';
 import { authenticate } from './_utils/middleware.js';
 import { buildCurlCommand } from './webhook/[...path].js';
+import { buildRequestCurl, CHECK_REQUEST_PATH } from './_utils/capture.js';
 
 const handler = async (req, res) => {
   const { endpointId, id } = req.query;
@@ -55,11 +56,13 @@ const handler = async (req, res) => {
       method: log.method,
       received_at: log.received_at,
       data: log.payload || null,
-      curl: buildCurlCommand({
-        id: log.id,
-        received_at: log.received_at,
-        data: log.payload || null,
-      }),
+      curl: endpoint.path === CHECK_REQUEST_PATH
+        ? buildRequestCurl(log.payload)
+        : buildCurlCommand({
+            id: log.id,
+            received_at: log.received_at,
+            data: log.payload || null,
+          }),
     }));
 
     return res.status(200).json({ logs: logsWithData });
