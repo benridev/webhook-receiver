@@ -45,6 +45,9 @@
           </div>
 
           <div class="flex items-center gap-4 text-sm">
+            <button type="button" @click="newRequest" class="text-indigo-600 hover:text-indigo-800">
+              New request
+            </button>
             <button type="button" @click="openImport" class="text-indigo-600 hover:text-indigo-800">
               Import cURL
             </button>
@@ -279,6 +282,21 @@ export default {
     const response = ref(null);
     const error = ref('');
 
+    // Clear everything from the previous request: inputs, options and response.
+    const newRequest = () => {
+      method.value = 'GET';
+      url.value = '';
+      headers.value = [{ key: '', value: '', enabled: true }];
+      bodyType.value = 'json';
+      body.value = '';
+      timeout.value = 10000;
+      followRedirects.value = true;
+      requestTab.value = 'headers';
+      responseTab.value = 'body';
+      response.value = null;
+      error.value = '';
+    };
+
     const endpoints = ref([]);
     onMounted(async () => {
       try {
@@ -404,6 +422,9 @@ export default {
         return;
       }
 
+      // Start from a clean request so nothing from the previous one carries over
+      newRequest();
+
       method.value = methods.includes(parsed.method) ? parsed.method : 'GET';
       url.value = parsed.url;
       headers.value = parsed.headers.length
@@ -420,8 +441,6 @@ export default {
       }
 
       requestTab.value = parsed.body ? 'body' : 'headers';
-      response.value = null;
-      error.value = '';
       showImport.value = false;
 
       const parts = [`Imported ${method.value} with ${parsed.headers.length} header(s)`];
@@ -457,7 +476,7 @@ export default {
       requestTab, responseTab, sending, response, error,
       activeHeaderCount, statusClass, prettyBody,
       formatBody, formatSize, send, copyBody, endpoints, useEndpoint,
-      showImport, curlText, importError, notice, openImport, importCurl, copyAsCurl,
+      newRequest, showImport, curlText, importError, notice, openImport, importCurl, copyAsCurl,
     };
   }
 };
