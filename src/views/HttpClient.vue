@@ -44,6 +44,16 @@
             </button>
           </div>
 
+          <div class="flex items-center gap-4 text-sm">
+            <button type="button" @click="openImport" class="text-indigo-600 hover:text-indigo-800">
+              Import cURL
+            </button>
+            <button type="button" @click="copyAsCurl" class="text-indigo-600 hover:text-indigo-800">
+              Copy as cURL
+            </button>
+            <span v-if="notice" class="text-xs text-green-700">{{ notice }}</span>
+          </div>
+
           <div v-if="endpoints.length" class="flex items-center gap-2 text-sm">
             <span class="text-gray-600">Send to my endpoint:</span>
             <select
@@ -204,12 +214,53 @@
         </table>
       </div>
     </div>
+
+    <!-- Import cURL modal -->
+    <div
+      v-if="showImport"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50"
+      @click.self="showImport = false"
+    >
+      <div class="bg-white rounded-lg max-w-3xl w-full p-6 space-y-3">
+        <div class="flex justify-between items-center">
+          <h3 class="text-lg font-semibold">Import cURL</h3>
+          <button @click="showImport = false" class="text-gray-500 hover:text-gray-700">✕</button>
+        </div>
+        <p class="text-sm text-gray-600">
+          In Chrome DevTools → Network, right-click a request →
+          <span class="font-medium">Copy → Copy as cURL (bash)</span>, then paste it here.
+        </p>
+        <textarea
+          v-model="curlText"
+          rows="12"
+          placeholder="curl 'https://api.example.com/...' -H 'accept: application/json' ..."
+          class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-mono"
+        ></textarea>
+        <div v-if="importError" class="text-sm text-red-700">{{ importError }}</div>
+        <div class="flex justify-end gap-2">
+          <button
+            @click="showImport = false"
+            class="px-4 py-2 text-sm text-gray-700 hover:text-gray-900"
+          >
+            Cancel
+          </button>
+          <button
+            @click="importCurl"
+            :disabled="!curlText.trim()"
+            class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 text-sm"
+          >
+            Import
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 import { ref, computed, onMounted } from 'vue';
 import api from '../utils/api';
+import { parseCurl, toCurl } from '../utils/curl';
 
 export default {
   name: 'HttpClient',
@@ -275,10 +326,8 @@ export default {
       return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
     };
 
-    const send = async () => {
-      error.value = '';
-      response.value = null;
-
+    // Headers and body exactly as they will be sent; null if the JSON body is invalid.
+    const buildRequest = () => {
       const reqHeaders = headers.value
         .filter(h => h.enabled && h.key.trim())
         .map(h => ({ key: h.key.trim(), value: h.value }));
@@ -289,8 +338,7 @@ export default {
           try {
             JSON.parse(body.value);
           } catch {
-            error.value = 'Body is not valid JSON';
-            return;
+            return null;
           }
           if (!reqHeaders.some(h => h.key.toLowerCase() === 'content-type')) {
             reqHeaders.push({ key: 'Content-Type', value: 'application/json' });
@@ -298,6 +346,19 @@ export default {
         }
         reqBody = body.value;
       }
+      return { reqHeaders, reqBody };
+    };
+
+    const send = async () => {
+      error.value = '';
+      response.value = null;
+
+      const built = buildRequest();
+      if (!built) {
+        error.value = 'Body is not valid JSON';
+        return;
+      }
+      const { reqHeaders, reqBody } = built;
 
       sending.value = true;
       try {
@@ -317,6 +378,76 @@ export default {
       }
     };
 
+    // ── cURL import / export ──
+    const showImport = ref(false);
+    const curlText = ref('');
+    const importError = ref('');
+    const notice = ref('');
+    const flash = (msg) => {
+      notice.value = msg;
+      setTimeout(() => { if (notice.value === msg) notice.value = ''; }, 6000);
+    };
+
+    const openImport = () => {
+      curlText.value = '';
+      importError.value = '';
+      showImport.value = true;
+    };
+
+    const importCurl = () => {
+      importError.value = '';
+      let parsed;
+      try {
+        parsed = parseCurl(curlText.value);
+      } catch (err) {
+        importError.value = err.message;
+        return;
+      }
+
+      method.value = methods.includes(parsed.method) ? parsed.method : 'GET';
+      url.value = parsed.url;
+      headers.value = parsed.headers.length
+        ? parsed.headers.map(h => ({ ...h, enabled: true }))
+        : [{ key: '', value: '', enabled: true }];
+
+      body.value = parsed.body;
+      bodyType.value = 'text';
+      if (parsed.body) {
+        try {
+          body.value = JSON.stringify(JSON.parse(parsed.body), null, 2);
+          bodyType.value = 'json';
+        } catch { /* not JSON: keep raw text */ }
+      }
+
+      requestTab.value = parsed.body ? 'body' : 'headers';
+      response.value = null;
+      error.value = '';
+      showImport.value = false;
+
+      const parts = [`Imported ${method.value} with ${parsed.headers.length} header(s)`];
+      if (parsed.warnings.length) parts.push(parsed.warnings.join('; '));
+      flash(parts.join(' — '));
+    };
+
+    const copyAsCurl = () => {
+      if (!url.value) {
+        flash('Enter a URL first');
+        return;
+      }
+      const built = buildRequest();
+      if (!built) {
+        error.value = 'Body is not valid JSON';
+        return;
+      }
+      navigator.clipboard.writeText(toCurl({
+        method: method.value,
+        url: url.value,
+        headers: built.reqHeaders,
+        body: built.reqBody,
+      }));
+      flash('cURL copied to clipboard');
+    };
+
     const copyBody = () => {
       navigator.clipboard.writeText(prettyBody.value);
     };
@@ -326,6 +457,7 @@ export default {
       requestTab, responseTab, sending, response, error,
       activeHeaderCount, statusClass, prettyBody,
       formatBody, formatSize, send, copyBody, endpoints, useEndpoint,
+      showImport, curlText, importError, notice, openImport, importCurl, copyAsCurl,
     };
   }
 };
