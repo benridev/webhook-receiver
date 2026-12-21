@@ -8,6 +8,12 @@
             <h1 class="text-xl font-bold text-gray-900">Webhook Receiver</h1>
           </div>
           <div class="flex items-center">
+            <router-link
+              to="/http-client"
+              class="px-4 py-2 text-sm text-indigo-600 hover:text-indigo-800"
+            >
+              HTTP Client
+            </router-link>
             <button
               @click="handleLogout"
               class="ml-4 px-4 py-2 text-sm text-gray-700 hover:text-gray-900"

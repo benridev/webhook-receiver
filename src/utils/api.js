@@ -48,4 +48,12 @@ export default {
   async deleteLog(id) {
     await api.delete('/logs', { params: { id } });
   },
+
+  // HTTP client: send a request from the server
+  async sendRequest({ method, url, headers, body, timeout, followRedirects }) {
+    const { data } = await api.post('/request', {
+      method, url, headers, body, timeout, followRedirects
+    });
+    return data;
+  },
 };

@@ -3,12 +3,14 @@ import { createRouter, createWebHistory } from 'vue-router';
 import App from './App.vue';
 import Login from './views/Login.vue';
 import Dashboard from './views/Dashboard.vue';
+import HttpClient from './views/HttpClient.vue';
 import './style.css';
 
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: Login },
-  { path: '/dashboard', component: Dashboard, meta: { requiresAuth: true } }
+  { path: '/dashboard', component: Dashboard, meta: { requiresAuth: true } },
+  { path: '/http-client', component: HttpClient, meta: { requiresAuth: true } }
 ];
 
 const router = createRouter({
